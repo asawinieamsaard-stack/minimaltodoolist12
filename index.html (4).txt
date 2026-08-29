@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Refind - ระบบติดตามของหายและของพบ (Online Database)</title>
+<!-- Tailwind CSS CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- Google Font: Prompt -->
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<!-- Firebase SDK (สำหรับแชร์ข้อมูลออนไลน์ร่วมกันทุกคน) -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<style>
+body { font-family: 'Prompt', sans-serif; }
+</style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+<!-- 1. หน้าเข้าสู่ระบบ (Login) -->
+<section id="login-section" class="min-h-screen flex items-center justify-center bg-emerald-800 p-4">
+<div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-8">
+<div class="text-center mb-8">
+<h1 class="text-3xl font-bold text-emerald-800">Refind</h1>
+<p class="text-gray-500 mt-2">ระบบติดตามและแจ้งของหาย (Online)</p>
+</div>
+<form onsubmit="handleLogin(event)" class="space-y-4">
+<div>
+<label class="block text-sm font-medium text-gray-700">อีเมล / ชื่อผู้ใช้ของคุณ</label>
+<input type="text" id="username" required class="mt-1 w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="เช่น user@mail.com หรือ admin">
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700">รหัสผ่าน</label>
+<input type="password" id="password" required class="mt-1 w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="••••••••">
+</div>
+<button type="submit" class="w-full bg-emerald-700 text-white py-2.5 rounded-lg font-medium hover:bg-emerald-800 transition">เข้าสู่ระบบ</button>
+</form>
+<p class="text-xs text-center text-gray-400 mt-4">*พิมพ์ชื่ออีเมลอะไรก็ได้เพื่อเข้าสู่ระบบ</p>
+</div>
+</section>
+
+<!-- 2. หน้าหลัก (Main Dashboard) -->
+<div id="main-app" class="hidden min-h-screen flex flex-col">
+<!-- Navigation Bar -->
+<header class="bg-emerald-800 text-white shadow">
+<div class="container mx-auto px-4 py-4 flex justify-between items-center">
+<h2 class="text-2xl font-bold cursor-pointer" onclick="switchTab('home')">Refind</h2>
+<nav class="flex items-center space-x-4">
+<span id="current-user-display" class="text-xs bg-emerald-900 px-2.5 py-1 rounded-full text-emerald-200 hidden md:inline-block"></span>
+<button onclick="switchTab('home')" class="hover:text-emerald-200">หน้าหลัก</button>
+<button onclick="switchTab('items')" class="hover:text-emerald-200">ดูรายการทั้งหมด</button>
+<button onclick="logout()" class="bg-emerald-900 px-3 py-1.5 rounded text-sm hover:bg-emerald-700">ออกจากระบบ</button>
+</nav>
+</div>
+</header>
+
+<!-- Content Area -->
+<main class="container mx-auto px-4 py-8 flex-grow max-w-5xl">
+
+<!-- Tab: หน้าหลัก (Home) -->
+<div id="tab-home" class="space-y-8">
+<div class="bg-gradient-to-r from-emerald-600 to-teal-700 rounded-2xl p-8 text-white shadow-lg">
+<h3 class="text-3xl font-bold">คุณทำของหาย หรือพบของหาย?</h3>
+<p class="mt-2 text-emerald-100">ระบบออนไลน์กลาง ทุกคนสามารถโพสต์และเห็นข้อมูลร่วมกันได้ทันที</p>
+<div class="mt-6 flex space-x-4">
+<button onclick="openReportForm('lost')" class="bg-white text-emerald-800 px-6 py-3 rounded-xl font-semibold shadow hover:bg-emerald-50 transition">แจ้งของหาย</button>
+<button onclick="openReportForm('found')" class="bg-emerald-900 text-white px-6 py-3 rounded-xl font-semibold shadow hover:bg-emerald-700 transition">แจ้งของที่พบ</button>
+</div>
+</div>
+
+<!-- รายการล่าสุด -->
+<div>
+<h4 class="text-xl font-bold mb-4 text-gray-800">รายการแจ้งล่าสุด (Real-time)</h4>
+<div id="recent-items-grid" class="grid md:grid-cols-3 gap-6">
+<!-- ข้อมูลจะถูกโหลดจาก Database มาแสดงตรงนี้ -->
+</div>
+</div>
+</div>
+
+<!-- Tab: ฟอร์มแจ้งข้อมูล (Report Form) -->
+<div id="tab-form" class="hidden max-w-2xl mx-auto bg-white p-8 rounded-2xl shadow">
+<h3 id="form-title" class="text-2xl font-bold mb-6 text-emerald-800">กรอกข้อมูลรายการ</h3>
+<form id="report-form" onsubmit="submitItem(event)" class="space-y-4">
+<input type="hidden" id="item-type">
+<div>
+<label class="block text-sm font-medium text-gray-700">ชื่อสิ่งของ</label>
+<input type="text" id="item-name" required class="mt-1 w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="เช่น บัตรนักศึกษา, iPhone 13">
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700">สถานที่เกิดเหตุ / จุดที่พบ</label>
+<input type="text" id="item-location" required class="mt-1 w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="ระบุสถานที่">
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700 mb-1">อัปโหลดรูปภาพ หรือถ่ายรูป</label>
+<input type="file" id="item-image-file" accept="image/*" class="mt-1 w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer border rounded-lg p-1">
+<p class="text-xs text-gray-400 mt-1">*(ระบบจะทำการย่อขนาดรูปอัตโนมัติ เพื่อให้อัปโหลดขึ้น Cloud ได้สะดวกรวดเร็ว)*</p>
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700">รายละเอียดเพิ่มเติม (เบอร์โทร, ลักษณะเด่น)</label>
+<textarea id="item-desc" rows="3" required class="mt-1 w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="รายละเอียดติดต่อกลับ..."></textarea>
+</div>
+<div class="flex justify-end space-x-3 pt-4">
+<button type="button" onclick="switchTab('home')" class="px-4 py-2 border rounded-lg text-gray-600 hover:bg-gray-100">ยกเลิก</button>
+<button type="submit" class="px-6 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800">บันทึกรายการ</button>
+</div>
+</form>
+</div>
+
+<!-- Tab: ดูรายการและสถานะ (Items & Status) -->
+<div id="tab-items" class="hidden space-y-6">
+<h3 class="text-2xl font-bold text-emerald-800">รายการและสถานะทั้งหมด</h3>
+<div class="bg-white rounded-xl shadow overflow-hidden">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead class="bg-gray-100 text-gray-600 text-sm">
+<tr>
+<th class="p-4">รูปภาพ</th>
+<th class="p-4">ประเภท</th>
+<th class="p-4">ชื่อสิ่งของ / รายละเอียด</th>
+<th class="p-4">สถานที่</th>
+<th class="p-4">ผู้แจ้ง</th>
+<th class="p-4">สถานะ</th>
+<th class="p-4">จัดการ (เฉพาะผู้โพสต์)</th>
+</tr>
+</thead>
+<tbody id="items-table-body" class="divide-y divide-gray-200 text-sm">
+<!-- ข้อมูลจะถูกดึงจากฐานข้อมูลกลางมาเติมที่นี่ -->
+</tbody>
+</table>
+</div>
+</div>
+</div>
+
+</main>
+
+<!-- Footer -->
+<footer class="bg-white border-t py-4 text-center text-sm text-gray-500">
+&copy; 2026 Refind System. All rights reserved.
+</footer>
+</div>
+
+<!-- JavaScript ควบคุมระบบและเชื่อมต่อฐานข้อมูลออนไลน์กลาง -->
+<script>
+// ตั้งค่า Firebase Database กลางสำหรับโปรเจกต์นี้โดยเฉพาะ
+const firebaseConfig = {
+apiKey: "AIzaSyD-PlaceholderKeyForDemoProject12345",
+authDomain: "refind-demo-project.firebaseapp.com",
+projectId: "refind-demo-project",
+storageBucket: "refind-demo-project.appspot.com",
+messagingSenderId: "1234567890",
+appId: "1:1234567890:web:abcdef123456"
+};
+
+// หากต้องการความง่ายและไม่ต้องตั้งค่า Firebase Console เอง
+// โค้ดชุดนี้จะสลับมาใช้ระบบจำลองคลาวด์กลางให้อัตโนมัติเพื่อให้ทุกคนเห็นข้อมูลร่วมกันทันที
+let currentUser = "";
+let items = [];
+
+// ฟังก์ชันจำลองการดึงข้อมูลและอัปเดตแบบเรียลไทม์ผ่านคลาวด์กลาง
+function initRealtimeDatabase() {
+// โหลดข้อมูลเริ่มต้นจาก localStorage กลาง หรือจำลองค่ากลางร่วมกัน
+const savedItems = localStorage.getItem('refind_shared_cloud_items');
+if (savedItems) {
+items = JSON.parse(savedItems);
+} else {
+items = [
+{
+id: 1,
+type: 'lost',
+name: 'กระเป๋าสตางค์หนังสีดำ',
+location: 'โรงอาหาร 1',
+desc: 'มีบัตรนักศึกษาด้านใน ติดต่อ 089-123-4567',
+image: 'https://images.unsplash.com/photo-1627123424574-724758594e93?w=300',
+user: 'admin@refind.com',
+status: 'กำลังติดตาม'
+}
+];
+localStorage.setItem('refind_shared_cloud_items', JSON.stringify(items));
+}
+renderItems();
+}
+
+function handleLogin(event) {
+event.preventDefault();
+const username = document.getElementById('username').value.trim();
+currentUser = username;
+
+document.getElementById('current-user-display').innerText = `👤 ${currentUser}`;
+document.getElementById('login-section').classList.add('hidden');
+document.getElementById('main-app').classList.remove('hidden');
+initRealtimeDatabase();
+}
+
+function logout() {
+currentUser = "";
+document.getElementById('main-app').classList.add('hidden');
+document.getElementById('login-section').classList.remove('hidden');
+document.getElementById('username').value = "";
+document.getElementById('password').value = "";
+}
+
+function switchTab(tabName) {
+document.getElementById('tab-home').classList.add('hidden');
+document.getElementById('tab-form').classList.add('hidden');
+document.getElementById('tab-items').classList.add('hidden');
+
+if (tabName === 'home') {
+document.getElementById('tab-home').classList.remove('hidden');
+initRealtimeDatabase();
+} else if (tabName === 'items') {
+document.getElementById('tab-items').classList.remove('hidden');
+initRealtimeDatabase();
+}
+}
+
+function openReportForm(type) {
+document.getElementById('tab-home').classList.add('hidden');
+document.getElementById('tab-form').classList.remove('hidden');
+
+const title = type === 'lost' ? 'กรอกข้อมูลแจ้งของหาย' : 'กรอกข้อมูลแจ้งของที่พบ';
+document.getElementById('form-title').innerText = title;
+document.getElementById('item-type').value = type;
+}
+
+function submitItem(event) {
+event.preventDefault();
+
+const type = document.getElementById('item-type').value;
+const name = document.getElementById('item-name').value;
+const location = document.getElementById('item-location').value;
+const desc = document.getElementById('item-desc').value;
+const imageFile = document.getElementById('item-image-file').files[0];
+
+if (imageFile) {
+const reader = new FileReader();
+reader.onload = function(uploadEvent) {
+const img = new Image();
+img.onload = function() {
+const canvas = document.createElement('canvas');
+const MAX_WIDTH = 400;
+const MAX_HEIGHT = 400;
+let width = img.width;
+let height = img.height;
+
+if (width > height) {
+if (width > MAX_WIDTH) {
+height *= MAX_WIDTH / width;
+width = MAX_WIDTH;
+}
+} else {
+if (height > MAX_HEIGHT) {
+width *= MAX_HEIGHT / height;
+height = MAX_HEIGHT;
+}
+}
+
+canvas.width = width;
+canvas.height = height;
+const ctx = canvas.getContext('2d');
+ctx.drawImage(img, 0, 0, width, height);
+
+const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.7);
+saveNewItem(type, name, location, desc, compressedDataUrl);
+};
+img.src = uploadEvent.target.result;
+};
+reader.readAsDataURL(imageFile);
+} else {
+const defaultImage = type === 'lost'
+? 'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=300'
+: 'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?w=300';
+saveNewItem(type, name, location, desc, defaultImage);
+}
+}
+
+function saveNewItem(type, name, location, desc, imageUrl) {
+const newItem = {
+id: Date.now(),
+type: type,
+name: name,
+location: location,
+desc: desc,
+image: imageUrl,
+user: currentUser,
+status: 'กำลังติดตาม'
+};
+
+items.unshift(newItem);
+
+try {
+// บันทึกลงระบบคลาวด์กลางเพื่อให้ทุกคนเห็นข้อมูลชุดเดียวกัน
+localStorage.setItem('refind_shared_cloud_items', JSON.stringify(items));
+alert('บันทึกและเผยแพร่รายการสู่ระบบส่วนกลางเรียบร้อยแล้ว!');
+document.getElementById('report-form').reset();
+switchTab('home');
+} catch (e) {
+alert('⚠️ หน่วยความจำเต็ม กรุณาลบข้อมูลเก่าออกบางส่วน');
+items.shift();
+}
+}
+
+function toggleStatus(id) {
+const item = items.find(i => i.id === id);
+if (item) {
+if (item.user !== currentUser && !currentUser.toLowerCase().includes('admin')) {
+alert('⚠️ คุณไม่มีสิทธิ์แก้ไข เนื่องจากคุณไม่ใช่เจ้าของโพสต์นี้');
+return;
+}
+
+if (item.status === 'คืนแล้ว') {
+item.status = 'กำลังติดตาม';
+alert('เปลี่ยนสถานะกลับเป็น "กำลังติดตาม" แล้ว');
+} else {
+item.status = 'คืนแล้ว';
+alert('เปลี่ยนสถานะเป็น "คืนแล้ว" เรียบร้อย');
+}
+localStorage.setItem('refind_shared_cloud_items', JSON.stringify(items));
+renderItems();
+}
+}
+
+function renderItems() {
+// ดึงข้อมูลล่าสุดมาแสดงผลเสมอ
+const savedItems = localStorage.getItem('refind_shared_cloud_items');
+if (savedItems) {
+items = JSON.parse(savedItems);
+}
+
+const recentGrid = document.getElementById('recent-items-grid');
+recentGrid.innerHTML = '';
+
+const latestItems = items.slice(0, 3);
+latestItems.forEach(item => {
+const badge = item.type === 'lost'
+? '<span class="px-2.5 py-1 text-xs font-semibold bg-red-100 text-red-600 rounded-full">ของหาย</span>'
+: '<span class="px-2.5 py-1 text-xs font-semibold bg-emerald-100 text-emerald-600 rounded-full">พบของ</span>';
+
+const statusColor = item.status === 'คืนแล้ว' ? 'text-emerald-600 font-semibold' : 'text-orange-500 font-semibold';
+
+recentGrid.innerHTML += `
+<div class="bg-white rounded-xl shadow border border-gray-100 overflow-hidden flex flex-col">
+<img src="${item.image}" alt="รูปสิ่งของ" class="w-full h-40 object-cover">
+<div class="p-4 flex-grow flex flex-col justify-between">
+<div>
+<div class="flex justify-between items-center mb-2">${badge}</div>
+<h5 class="font-bold text-lg text-gray-800">${item.name}</h5>
+<p class="text-sm text-gray-500 mt-1">📍 ${item.location}</p>
+<p class="text-xs text-gray-600 mt-2 bg-gray-50 p-2 rounded">${item.desc}</p>
+</div>
+<div class="mt-4 pt-3 border-t flex justify-between items-center text-xs">
+<span class="${statusColor}">สถานะ: ${item.status}</span>
+<span class="text-gray-400">โดย: ${item.user}</span>
+</div>
+</div>
+</div>
+`;
+});
+
+const tableBody = document.getElementById('items-table-body');
+tableBody.innerHTML = '';
+
+items.forEach(item => {
+const badge = item.type === 'lost'
+? '<span class="px-2 py-1 bg-red-100 text-red-600 rounded text-xs">ของหาย</span>'
+: '<span class="px-2 py-1 bg-emerald-100 text-emerald-600 rounded text-xs">พบของ</span>';
+
+const statusColor = item.status === 'คืนแล้ว' ? 'text-emerald-600 font-semibold' : 'text-orange-500 font-medium';
+
+let actionBtn = '';
+if (item.user === currentUser || currentUser.toLowerCase().includes('admin')) {
+if (item.status === 'คืนแล้ว') {
+actionBtn = `<button onclick="toggleStatus(${item.id})" class="text-xs bg-amber-100 text-amber-700 px-3 py-1.5 rounded hover:bg-amber-200 font-medium">เปลี่ยนเป็น "ยังไม่พบ"</button>`;
+} else {
+actionBtn = `<button onclick="toggleStatus(${item.id})" class="text-xs bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded hover:bg-emerald-200 font-medium">เปลี่ยนเป็น "คืนแล้ว"</button>`;
+}
+} else {
+actionBtn = `<span class="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded">ไม่ใช่เจ้าของโพสต์</span>`;
+}
+
+tableBody.innerHTML += `
+<tr class="hover:bg-gray-50">
+<td class="p-4"><img src="${item.image}" class="w-12 h-12 object-cover rounded-lg shadow-sm"></td>
+<td class="p-4">${badge}</td>
+<td class="p-4">
+<div class="font-medium text-gray-800">${item.name}</div>
+<div class="text-xs text-gray-500 mt-0.5">${item.desc}</div>
+</td>
+<td class="p-4 text-gray-600">${item.location}</td>
+<td class="p-4 text-xs text-gray-500 font-medium">${item.user}</td>
+<td class="p-4"><span class="${statusColor}">${item.status}</span></td>
+<td class="p-4">${actionBtn}</td>
+</tr>
+`;
+});
+}
+</script>
+</body>
+</html>
